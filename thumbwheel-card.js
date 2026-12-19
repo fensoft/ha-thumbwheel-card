@@ -20,9 +20,23 @@
           .marker{position:absolute;right:-11px;top:calc(50% - 2px);width:5px;height:4px;border-radius:2px;background:var(--primary-color,#89b8de);opacity:.7}
           .readout{margin-top:19px;font-size:30px;font-weight:500;letter-spacing:-.05em;font-variant-numeric:tabular-nums;line-height:1.2}.unit{font-size:14px;letter-spacing:0;margin-left:5px;color:var(--secondary-text-color,#a8afb7)}
           .status{font-size:12px;line-height:1.4;text-align:center;color:var(--secondary-text-color,#a8afb7);margin-top:8px;max-width:230px}.status:empty{display:none}
+          ha-card{position:relative}
+          .activity{pointer-events:none;color:var(--primary-color,#7be2c0)}
+          .activity-dot,.activity-meter,.activity-eq{display:none;position:absolute}
+          :host([data-activity-style=dot]) .activity-dot{display:block;top:10px;right:10px;width:7px;height:7px;border-radius:50%;background:currentColor;opacity:var(--audio-active,0);box-shadow:0 0 8px currentColor}
+          :host([data-activity-style=meter]) .activity-meter{display:block;right:-11px;top:7px;bottom:7px;width:4px;background:#ffffff12;border-radius:4px;overflow:hidden}
+          .activity-meter i{position:absolute;bottom:0;width:100%;height:calc(var(--signal,0)*100%);background:currentColor;transition:height 80ms linear}
+          :host([data-activity-style=meter]) .marker{display:none}
+          :host([data-activity-style=ridges][data-audio=active]) .ridges rect:nth-child(even){fill:var(--primary-color,#7be2c0);opacity:calc(.2 + var(--signal,0)*.65)}
+          :host([data-activity-style=equalizer]) .activity-eq{display:flex;bottom:4px;left:50%;transform:translateX(-50%);height:10px;gap:3px;align-items:end;opacity:var(--audio-active,0)}
+          .activity-eq i{width:3px;height:calc(3px + var(--signal,0)*7px);background:currentColor;border-radius:2px;animation:audio-bars 650ms infinite alternate ease-in-out;transform-origin:bottom}
+          .activity-eq i:nth-child(2){animation-delay:-330ms}.activity-eq i:nth-child(3){animation-delay:-170ms}.activity-eq i:nth-child(4){animation-delay:-480ms}
+          :host(:not([data-audio=active])) .activity-eq i{animation-play-state:paused}
+          @keyframes audio-bars{from{transform:scaleY(.25)}to{transform:scaleY(1)}}
+          @media(prefers-reduced-motion:reduce){.activity-eq i{animation:none}.activity-meter i{transition:none}}
         </style>
         <ha-card>
-          <div class="name"></div>
+          <div class="name"></div><span class="activity activity-dot" aria-hidden="true"></span>
           <div class="wheel" role="slider" tabindex="0" aria-label="Volume" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-disabled="true">
             <svg viewBox="0 0 88 176" preserveAspectRatio="none" aria-hidden="true">
               <defs>
@@ -35,9 +49,10 @@
               <rect width="88" height="176" fill="url(#edge)"/>
               <rect width="88" height="176" fill="url(#shade)"/>
               <rect x=".5" y=".5" width="87" height="175" rx="13" fill="none" stroke="#ffffff18"/>
-            </svg><span class="marker"></span>
+            </svg><span class="marker"></span><span class="activity activity-meter" aria-hidden="true"><i></i></span>
           </div>
           <div class="readout"><span class="number">—</span><span class="unit">%</span></div>
+          <span class="activity activity-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
           <div class="status" role="status" aria-live="polite"></div>
         </ha-card>`;
       this._wheel = this.shadowRoot.querySelector('.wheel');
@@ -89,7 +104,15 @@
       if (!Number.isFinite(pixels) || pixels < 1 || pixels > 200) throw Error('pixels_per_percent must be between 1 and 200.');
       if (!Number.isInteger(max) || max < 1 || max > 100) throw Error('max_volume must be an integer from 1 to 100.');
       this._reset();
-      this._config = {...config, pixels_per_percent:pixels, max_volume:max, width, height, ridges};
+      const activityStyle = config.activity_style ?? 'none';
+      if (!['none','dot','meter','ridges','equalizer'].includes(activityStyle)) throw Error('Invalid activity_style.');
+      if (config.activity_entity != null && (typeof config.activity_entity !== 'string' || !/^\w+\.\w+$/.test(config.activity_entity))) throw Error('Invalid activity_entity.');
+      if (config.activity_attribute != null && (typeof config.activity_attribute !== 'string' || !config.activity_attribute.trim())) throw Error('Invalid activity_attribute.');
+      const activityMax = config.activity_max ?? 100;
+      if (!Number.isFinite(activityMax) || activityMax <= 0) throw Error('activity_max must be positive.');
+      this._config = {...config, pixels_per_percent:pixels, max_volume:max, width, height, ridges, activity_style:activityStyle, activity_max:activityMax};
+      this.setAttribute('data-activity-style', activityStyle);
+      this._updateActivity();
       this._domain = config.entity.split('.')[0];
       this.style.setProperty('--wheel-width', `${width}px`);
       this.style.setProperty('--wheel-height', `${height}px`);
@@ -120,6 +143,24 @@
         if (!this._drag && this._pending == null && !this._busy && this._target == null) this._value = this._reported;
       }
       this._render();
+    }
+    _updateActivity() {
+      const c = this._config;
+      if (!c) return;
+      const source = this._hass?.states?.[c.activity_entity];
+      let level = 0, known = false;
+      if (source && !['unknown','unavailable'].includes(source.state)) {
+        const raw = c.activity_attribute ? source.attributes?.[c.activity_attribute] : source.state;
+        if (raw === true || raw === 'on' || raw === 'playing') { level = 1; known = true; }
+        else if (raw === false || ['off','idle','paused','standby'].includes(raw)) { known = true; }
+        else if ((typeof raw === 'number' || typeof raw === 'string' && raw.trim() !== '') && Number.isFinite(Number(raw)) && Number(raw) >= 0) {
+          level = Math.min(1, Number(raw) / c.activity_max); known = true;
+        }
+      }
+      this.style.setProperty('--signal', String(level));
+      this.style.setProperty('--audio-active', level > 0 ? '1' : '0');
+      this.setAttribute('data-audio', known ? (level > 0 ? 'active' : 'inactive') : 'unavailable');
+      this.shadowRoot.querySelector('ha-card').title = c.activity_style === 'none' ? '' : known ? (level > 0 ? 'Audio active' : 'Audio inactive') : 'Audio signal unavailable';
     }
     getCardSize() { return Math.ceil(((this._config?.height ?? 176) + 120) / 50); }
     getGridOptions() { const rows = Math.ceil(((this._config?.height ?? 176) + 120) / 56); return {columns:6,rows,min_columns:3,min_rows:rows}; }
@@ -171,6 +212,7 @@
       }
     }
     _render() {
+      this._updateActivity();
       this._wheel.setAttribute('aria-disabled', String(!this._available));
       this._wheel.tabIndex = this._available ? 0 : -1;
       this._wheel.setAttribute('aria-valuenow', this._value);

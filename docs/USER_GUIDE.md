@@ -10,6 +10,7 @@
 - [Controls](#controls)
 - [Configuration reference](#configuration-reference)
 - [Numeric entities](#numeric-entities)
+- [Audio activity](#audio-activity)
 - [Multiple wheels](#multiple-wheels)
 - [Appearance and layout](#appearance-and-layout)
 - [State and command behavior](#state-and-command-behavior)
@@ -159,6 +160,56 @@ name: Volume target
 ```
 
 Set the helper range to 0–100, step 1, and connect it to your device using an automation or integration.
+
+## Audio activity
+
+Choose one of four indicators independently of the volume setting:
+
+| `activity_style` | Appearance |
+| --- | --- |
+| `none` | Default, standard volume card |
+| `dot` | Discreet activity light |
+| `meter` | Thin vertical level meter next to the roller |
+| `ridges` | Ridges light up with the signal level |
+| `equalizer` | Four animated bars below the readout |
+
+```yaml
+type: custom:thumbwheel-card
+entity: number.desktop_volume
+name: Windows
+activity_style: meter
+activity_entity: sensor.desktop_audio_peak
+activity_max: 100
+```
+
+Replace `activity_entity` with your actual audio-level or activity entity. The volume target and activity source are independent. Changing volume alone does not light the indicator.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `activity_style` | `none` | `dot`, `meter`, `ridges`, `equalizer` or `none` |
+| `activity_entity` | Unset | Entity reporting audio level or activity |
+| `activity_attribute` | Unset | Optional attribute to read instead of the entity state |
+| `activity_max` | `100` | Positive numeric full-scale value; use `1` for a 0–1 peak signal |
+
+Numeric levels are normalized to 0–1 and clamped at full scale. Use a nonnegative linear level source. A binary source uses `on` / `off`; a media-player state uses `playing` / `paused` / `idle`. With a playback-state source, the indicator represents playback status; use an audio-level sensor to detect actual sound and silence.
+
+```yaml
+activity_style: dot
+activity_entity: binary_sensor.desktop_audio_active
+```
+
+To read a numeric attribute:
+
+```yaml
+activity_style: ridges
+activity_entity: sensor.desktop_audio
+activity_attribute: peak
+activity_max: 1
+```
+
+The indicator follows the latest value supplied by Home Assistant. Missing, invalid, unknown or unavailable values turn it off. Hover over the card for its activity status. The equalizer is a decorative activity animation, not a frequency spectrum; reduced-motion preferences disable its animation. Indicator updates never send volume commands.
+
+Try all styles and simulated silence in the [live demo](https://fensoft.github.io/ha-thumbwheel-card/demo.html).
 
 ## Multiple wheels
 

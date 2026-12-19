@@ -33,3 +33,8 @@ max_volume: 100
 ```
 
 Supports `media_player` with absolute volume and percentage-based `number` / `input_number` entities. Higher `pixels_per_percent` means slower dragging; fewer `ridges` means wider visual spacing. Actual device precision can differ from the requested 1-point increments.
+
+
+## Audio activity
+
+Choose an activity dot, side level meter, glowing ridges or mini equalizer with `activity_style`. Set `activity_entity` to your audio signal source. [Configuration and examples](docs/USER_GUIDE.md#audio-activity). Try the style selector in the [live demo](https://fensoft.github.io/ha-thumbwheel-card/demo.html).
